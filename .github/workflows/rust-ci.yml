@@ -191,7 +191,7 @@ jobs:
       run: cargo tarpaulin --verbose --all-features --workspace --exclude radish-python --timeout 120 --out xml
 
     - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v6
+      uses: codecov/codecov-action@v7
       with:
         files: ./cobertura.xml
         fail_ci_if_error: false
