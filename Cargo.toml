@@ -23,7 +23,7 @@ radish-types = { path = "types" }
 thiserror = "2.0"
 
 # Data structures
-ndarray = "0.16"
+ndarray = "0.17"
 chrono = { version = "0.4", features = ["serde"] }
 
 # Serialization
@@ -68,7 +68,7 @@ nexrad = { version = "1.0.0-rc.4", default-features = false, features = ["model"
 # the same repo and must stay on the same version — keep both here so a
 # future bump moves one line, not two files.
 pyo3 = { version = "0.29", features = ["extension-module"] }
-pyo3-build-config = "0.29"
+pyo3-build-config = "0.30"
 numpy = "0.29"
 
 [profile.release]

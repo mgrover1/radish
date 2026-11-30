@@ -43,7 +43,7 @@ wasm-bindgen-test = "0.3"
 # matching `radish/tests/test_nexrad_level3_xradar_oracle.rs`'s
 # `codes_sha256`/`load_expected_file` pattern instead of a weaker
 # permutation-blind checksum.
-sha2 = "0.10"
+sha2 = "0.11"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
