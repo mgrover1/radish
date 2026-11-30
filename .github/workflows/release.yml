@@ -132,7 +132,7 @@ jobs:
             --interpreter python3.12 python3.13
 
       - name: Upload wheel artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.target }}
           path: python/dist/*.whl
@@ -150,7 +150,7 @@ jobs:
           command: sdist
           args: --out dist
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: sdist
           path: python/dist/*.tar.gz

@@ -30,7 +30,7 @@ jobs:
       run: cargo bench -p radish --bench nexrad
 
     - name: Upload bench output
-      uses: actions/upload-artifact@v6
+      uses: actions/upload-artifact@v7
       with:
         name: criterion-report
         path: target/criterion/
