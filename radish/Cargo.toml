@@ -39,7 +39,7 @@ native = ["dep:hdf5", "dep:netcdf", "dep:rayon"]
 
 [dev-dependencies]
 tempfile = "3.8"
-criterion = { version = "0.5", features = ["html_reports"] }
+criterion = { version = "0.8", features = ["html_reports"] }
 # Property-based tests in `backends::common::buffer` for the
 # `decode_into_array` invariant matrix (random nrays/ngates/max_gates →
 # never panic, untouched cells always NaN, output shape always
@@ -47,10 +47,10 @@ criterion = { version = "0.5", features = ["html_reports"] }
 proptest = { version = "1.5", default-features = false, features = ["std"] }
 # SHA-256 verification of NEXRAD test-fixture corpus. See
 # `radish/tests/fixtures/CORPUS.md` for the canonical sums.
-sha2 = "0.10"
+sha2 = "0.11"
 # Parameterized tests for the message-iteration loop's boundary-resync
 # state space (under-read / exact / over-read / past-buffer).
-rstest = "0.21"
+rstest = "0.29"
 # Side-by-side parity reference for `tests/test_nexrad_internal_parity.rs`.
 # Not a runtime dep; the production decode path is fully in-tree.
 nexrad = { workspace = true }
