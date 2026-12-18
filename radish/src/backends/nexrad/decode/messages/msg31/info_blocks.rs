@@ -156,6 +156,13 @@ pub(crate) struct RadialBlock {
     pub(crate) vertical_channel_noise_level_dbm: f32,
     pub(crate) nyquist_velocity_m_per_s: f32,
     pub(crate) radial_flags: u16,
+    /// Unambiguous range exactly as transmitted (ScaledInteger2,
+    /// LSB = 0.1 km). Kept beside the `f32` km value so SI conversions
+    /// start from the integer and stay exact in `f64`.
+    pub(crate) unambiguous_range_raw: i16,
+    /// Nyquist velocity exactly as transmitted (ScaledInteger2,
+    /// LSB = 0.01 m/s).
+    pub(crate) nyquist_velocity_raw: i16,
     /// Build-12+ only — `None` on legacy files.
     pub(crate) horizontal_calibration_constant_db: Option<f32>,
     /// Build-12+ only — `None` on legacy files.
@@ -178,8 +185,9 @@ impl RadialBlock {
         } else {
             (None, None)
         };
-        // ICD Table XVII-H: unambiguous_range and nyquist_velocity
-        // are ScaledInteger2 with LSB = 0.1 → divide raw by 10.0.
+        // ICD Table XVII-H: both are ScaledInteger2. unambiguous_range
+        // has LSB = 0.1 km (divide raw by 10.0); nyquist_velocity has
+        // LSB = 0.01 m/s (divide raw by 100.0).
         Ok(Self {
             lrtup,
             unambiguous_range_km: f32::from(unambig_raw) / 10.0,
@@ -187,9 +195,25 @@ impl RadialBlock {
             vertical_channel_noise_level_dbm,
             nyquist_velocity_m_per_s: f32::from(nyquist_raw) / 100.0,
             radial_flags,
+            unambiguous_range_raw: unambig_raw,
+            nyquist_velocity_raw: nyquist_raw,
             horizontal_calibration_constant_db,
             vertical_calibration_constant_db,
         })
+    }
+
+    /// Unambiguous range in metres. Computed from the transmitted
+    /// integer (`raw × 100`), so it is exact and equals xradar's
+    /// `unambig_range * 100.0`.
+    pub(crate) fn unambiguous_range_metres(&self) -> f64 {
+        f64::from(self.unambiguous_range_raw) * 100.0
+    }
+
+    /// Nyquist velocity in m/s. Computed from the transmitted integer
+    /// (`raw / 100`), so it equals xradar's `nyquist_vel / 100.0` bit
+    /// for bit.
+    pub(crate) fn nyquist_velocity_metres_per_second(&self) -> f64 {
+        f64::from(self.nyquist_velocity_raw) / 100.0
     }
 }
 
@@ -298,6 +322,10 @@ mod tests {
         assert_eq!(rad.lrtup, 20);
         assert!((rad.unambiguous_range_km - 466.0).abs() < 1e-6);
         assert!((rad.nyquist_velocity_m_per_s - 35.0).abs() < 1e-6);
+        assert_eq!(rad.unambiguous_range_raw, 4660);
+        assert_eq!(rad.nyquist_velocity_raw, 3500);
+        assert_eq!(rad.unambiguous_range_metres(), 466_000.0);
+        assert_eq!(rad.nyquist_velocity_metres_per_second(), 35.0);
         assert!(rad.horizontal_calibration_constant_db.is_none());
     }
 

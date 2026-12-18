@@ -310,7 +310,9 @@ class RadishBackendEntrypoint(BackendEntrypoint):
           ``units``/``standard_name``/``long_name`` matching xradar verbatim
           (see ``mapping.rs::moment_meta``);
         * ``sweep_mode``, ``sweep_number``, ``sweep_fixed_angle``, ``prt_mode``,
-          and ``follow_mode`` are 0-d data variables (FM301-style scalar vars).
+          and ``follow_mode`` are 0-d data variables (FM301-style scalar vars);
+        * NEXRAD Level 2 sweeps also carry 0-d ``nyquist_velocity`` (m/s) and
+          ``unambiguous_range`` (metres), from the cut's first radial.
 
         Per-sweep MSG_5 attrs (``waveform_type``, ``channel_config``,
         ``super_resolution``, ``sails_cut``, ``mrle_cut``, ``mpda_cut``,
@@ -378,6 +380,25 @@ class RadishBackendEntrypoint(BackendEntrypoint):
         data_vars["sweep_fixed_angle"] = ((), float(sweep.fixed_angle))
         data_vars["prt_mode"] = ((), sweep.prt_mode)
         data_vars["follow_mode"] = ((), sweep.follow_mode)
+
+        # NEXRAD Level 2 only: the cut's Nyquist velocity and unambiguous
+        # range as 0-d variables, with the names, units and attrs xradar
+        # gives them (openradar/xradar#457). NaN when the cut does not
+        # report one, as in xradar. Other formats keep their current
+        # variable set.
+        if getattr(volume_metadata, "nexrad_attrs", None) is not None:
+            nyquist = sweep.nyquist_velocity
+            unambiguous = sweep.unambiguous_range
+            data_vars["nyquist_velocity"] = (
+                (),
+                np.nan if nyquist is None else float(nyquist),
+                {"standard_name": "nyquist_velocity", "units": "m s-1"},
+            )
+            data_vars["unambiguous_range"] = (
+                (),
+                np.nan if unambiguous is None else float(unambiguous),
+                {"long_name": "unambiguous_range", "units": "meters"},
+            )
 
         # Sweep-level attrs from MSG_5 elevation cut. xradar emits these via
         # `_assign_sweep_attrs`; we populate the same 9 keys with the same

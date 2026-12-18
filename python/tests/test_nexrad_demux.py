@@ -99,6 +99,23 @@ def _ldm(stream):
     return struct.pack(">i", len(payload)) + payload
 
 
+def _rad(unambiguous_range_raw, nyquist_velocity_raw):
+    """A legacy (lrtup == 20) RAD block: 4-byte id + 16-byte payload.
+
+    Unambiguous range is a scaled integer in 0.1 km, Nyquist velocity in
+    0.01 m/s (ICD Table XVII-H).
+    """
+    return b"RRAD" + struct.pack(
+        ">HhffhH",
+        20,  # lrtup
+        unambiguous_range_raw,
+        0.0,  # horizontal noise
+        0.0,  # vertical noise
+        nyquist_velocity_raw,
+        0,  # radial flags
+    )
+
+
 def _ref(gates):
     return _block(b"DREF", 8, 2.0, 66.0, gates)
 
@@ -448,6 +465,23 @@ def test_record_moment_encoding_reports_headers_and_encodings():
 
     assert enc["moments"]["ZDR"]["radials_present"] == 1
     assert "VEL" not in enc["moments"]
+
+
+def test_record_moment_encoding_reports_per_radial_doppler_constants():
+    # The first radial carries a RAD block, the second does not.
+    record = _radial(10.5, [_rad(1480, 2696), _ref([1, 2])]) + _radial(11.5, [_ref([3, 4])])
+    enc = radish.record_moment_encoding(record)
+
+    assert enc["radial_count"] == 2
+    for key in ("nyquist_velocity", "unambiguous_range"):
+        assert enc[key].dtype == np.float32
+        assert enc[key].shape == (2,)
+    assert enc["nyquist_velocity"][0] == np.float32(26.96)
+    assert enc["unambiguous_range"][0] == np.float32(148_000.0)
+    assert np.isnan(enc["nyquist_velocity"][1])
+    assert np.isnan(enc["unambiguous_range"][1])
+    # The RAD block is not a moment.
+    assert set(enc["moments"]) == {"REF"}
 
 
 def test_inspector_flags_mixed_encodings_as_non_uniform():
