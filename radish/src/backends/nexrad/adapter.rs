@@ -260,6 +260,10 @@ pub(super) fn convert_sweep(
     let mut sweep_meta = SweepMetadata::new(sweep_number, SweepMode::Azimuth, fixed_angle);
     sweep_meta.nexrad = cut.map(sweep_attrs_from_cut);
     sweep_meta.is_complete = sweep.complete;
+    // Doppler constants of the cut, from its first radial (MSG_31 RAD
+    // block or MSG_1 header) — the scalars xradar puts on each sweep.
+    sweep_meta.nyquist_velocity = sweep.nyquist_velocity_m_per_s();
+    sweep_meta.unambiguous_range = sweep.unambiguous_range_m();
 
     // 4. Build moments by walking radials in sorted order and decoding gates
     //    directly into the (nrays × max_gates) Array2 — no intermediate Vec,
@@ -793,6 +797,8 @@ mod tests {
             elevation_angle_degrees: 0.5,
             radial_status: 0,
             collection_time: None,
+            unambiguous_range_m: None,
+            nyquist_velocity_m_per_s: None,
             reflectivity: Some(OwnedMoment {
                 descriptor: MomentDescriptor {
                     gate_count: raw_gates.len() as u16,
@@ -847,6 +853,31 @@ mod tests {
 
         // Range axis matches the moment's geometry: first gate 2 km, step 0.25 km.
         assert_eq!(sd.coordinates.range, vec![2000.0, 2250.0, 2500.0]);
+    }
+
+    #[test]
+    fn convert_sweep_reports_doppler_constants_from_first_radial() {
+        let mut first = ref_only_radial(0.0, 1, vec![10, 20]);
+        first.nyquist_velocity_m_per_s = Some(26.96);
+        first.unambiguous_range_m = Some(148_000.0);
+        let sweep = Sweep {
+            elevation_number: 1,
+            complete: true,
+            radials: vec![first, ref_only_radial(180.0, 1, vec![30, 40])],
+        };
+        let sd = convert_sweep(&sweep, 0, None).expect("convert_sweep");
+        assert_eq!(sd.metadata.nyquist_velocity, Some(26.96));
+        assert_eq!(sd.metadata.unambiguous_range, Some(148_000.0));
+
+        // No RAD block on the first radial: nothing to report.
+        let bare = Sweep {
+            elevation_number: 1,
+            complete: true,
+            radials: vec![ref_only_radial(0.0, 1, vec![10, 20])],
+        };
+        let sd = convert_sweep(&bare, 0, None).expect("convert_sweep");
+        assert!(sd.metadata.nyquist_velocity.is_none());
+        assert!(sd.metadata.unambiguous_range.is_none());
     }
 
     #[test]
@@ -915,6 +946,8 @@ mod tests {
             elevation_angle_degrees: elev_deg,
             radial_status: 0,
             collection_time: None,
+            unambiguous_range_m: None,
+            nyquist_velocity_m_per_s: None,
             reflectivity: Some(OwnedMoment {
                 descriptor: MomentDescriptor {
                     gate_count: 1,

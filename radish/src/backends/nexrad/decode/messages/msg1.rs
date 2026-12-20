@@ -34,7 +34,9 @@
 //! | 21    | 40-41 | spectrum_width_pointer (bytes)         |
 //! | 22    | 42-43 | doppler_velocity_resolution            |
 //! | 23    | 44-45 | vcp_number                             |
-//! | 24-50 | 46-99 | spare (54 bytes)                       |
+//! | 24-30 | 46-59 | spare (14 bytes)                       |
+//! | 31    | 60-61 | nyquist_velocity (× 0.01 m/s)          |
+//! | 32-50 | 62-99 | not decoded (38 bytes)                 |
 //!
 //! Gate value encoding (same for all three moments):
 //! `0` = below threshold, `1` = range folded, `2..=255` = scaled.
@@ -78,6 +80,9 @@ pub(crate) struct Msg1 {
     pub(crate) spectrum_width_pointer: i16,
     pub(crate) doppler_velocity_resolution: i16,
     pub(crate) vcp_number: i16,
+    /// HW31: Nyquist velocity, scaled integer with LSB = 0.01 m/s.
+    /// Zero on surveillance-only cuts.
+    pub(crate) nyquist_velocity_x100: i16,
     pub(crate) reflectivity_gates: Option<Vec<u8>>,
     pub(crate) velocity_gates: Option<Vec<u8>>,
     pub(crate) spectrum_width_gates: Option<Vec<u8>>,
@@ -110,8 +115,12 @@ impl Msg1 {
         let spectrum_width_pointer = reader.read_i16_be()?;
         let doppler_velocity_resolution = reader.read_i16_be()?;
         let vcp_number = reader.read_i16_be()?;
-        // Skip 54 bytes of spare (HW24..50).
-        reader.advance(54)?;
+        // HW24..30 spare (14 bytes), HW31 Nyquist velocity, then
+        // HW32..50 (38 bytes: attenuation, threshold, spot blanking,
+        // spare) which this reader does not decode.
+        reader.advance(14)?;
+        let nyquist_velocity_x100 = reader.read_i16_be()?;
+        reader.advance(38)?;
 
         // Pointers are byte offsets from the start of the message
         // body; `reader.position()` is the absolute cursor in the
@@ -166,6 +175,7 @@ impl Msg1 {
             spectrum_width_pointer,
             doppler_velocity_resolution,
             vcp_number,
+            nyquist_velocity_x100,
             reflectivity_gates,
             velocity_gates,
             spectrum_width_gates,
@@ -251,7 +261,9 @@ mod tests {
         buf.extend_from_slice(&sw_ptr.to_be_bytes());
         buf.extend_from_slice(&2_i16.to_be_bytes()); // vel res = 0.5 m/s
         buf.extend_from_slice(&11_i16.to_be_bytes()); // VCP 11
-        buf.extend(vec![0u8; 54]); // spare
+        buf.extend(vec![0u8; 14]); // spare (HW24..30)
+        buf.extend_from_slice(&2_850_i16.to_be_bytes()); // nyquist × 0.01 m/s
+        buf.extend(vec![0u8; 38]); // HW32..50, not decoded
         debug_assert_eq!(buf.len(), MSG1_HEADER_BYTES);
         buf
     }
@@ -275,6 +287,7 @@ mod tests {
         assert_eq!(m.collection_time_ms, 12_345_678);
         assert_eq!(m.modified_julian_date, 15_000);
         assert_eq!(m.unambiguous_range_x100m, 4_660);
+        assert_eq!(m.nyquist_velocity_x100, 2_850);
         assert_eq!(m.azimuth_angle_raw, 8_192);
         assert_eq!(m.azimuth_number, 73);
         assert_eq!(m.radial_status, 1);

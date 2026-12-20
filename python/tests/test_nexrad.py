@@ -902,3 +902,36 @@ class TestXradarChunkParity:
         sr = dt_r["sweep_1"].ds
         assert sr.sizes["azimuth"] == sx.sizes["azimuth"]
         np.testing.assert_allclose(sr.azimuth.values, sx.azimuth.values)
+
+
+def test_sweeps_carry_nyquist_velocity_and_unambiguous_range(nexrad_fixture):
+    """Every NEXRAD sweep reports the cut's Doppler constants: on the
+    typed `SweepData` and as 0-d variables of the DataTree."""
+    import numpy as np
+    import xarray as xr
+
+    vol = radish.read_nexrad(nexrad_fixture)
+    dt = xr.open_datatree(nexrad_fixture, engine="radish")
+    names = list(vol.metadata.sweep_group_names)
+    assert vol.num_sweeps > 0
+    for i in range(vol.num_sweeps):
+        sweep = vol.get_sweep(i)
+        ds = dt[names[i]].to_dataset()
+        # A Message 31 volume has a RAD block on every radial.
+        assert sweep.nyquist_velocity is not None and sweep.nyquist_velocity > 0
+        assert sweep.unambiguous_range is not None and sweep.unambiguous_range > 0
+        for name, value in (
+            ("nyquist_velocity", sweep.nyquist_velocity),
+            ("unambiguous_range", sweep.unambiguous_range),
+        ):
+            assert ds[name].ndim == 0
+            assert ds[name].dtype == np.float64
+            assert float(ds[name]) == value
+        assert ds["nyquist_velocity"].attrs == {
+            "standard_name": "nyquist_velocity",
+            "units": "m s-1",
+        }
+        assert ds["unambiguous_range"].attrs == {
+            "long_name": "unambiguous_range",
+            "units": "meters",
+        }

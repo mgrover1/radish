@@ -321,3 +321,31 @@ def test_sweep_fixed_angle_matches_xradar(parity_pair):
             f"{s}: radish={r:.6f}  xradar={x:.6f}  diff={r - x:+.6f}" for s, r, x in mismatches
         )
     )
+
+
+def test_nexrad_doppler_constants_match_xradar(parity_pair):
+    """NEXRAD sweeps: 0-d `nyquist_velocity` and `unambiguous_range`
+    equal xradar's exactly, value and attrs (openradar/xradar#457).
+
+    Both readers take the value from the cut's first radial and scale
+    the transmitted integer the same way, so the comparison is exact,
+    NaN included.
+    """
+    import numpy as np
+
+    backend_id, rd, xd = parity_pair
+    if backend_id != "nexrad":
+        pytest.skip("NEXRAD-only variables")
+    common = sorted(k for k in rd.children if k.startswith("sweep_") and k in xd.children)
+    if not common:
+        pytest.skip("no overlapping sweeps")
+    if "nyquist_velocity" not in xd[common[0]].data_vars:
+        pytest.skip("installed xradar predates openradar/xradar#457")
+
+    for skey in common:
+        for name in ("nyquist_velocity", "unambiguous_range"):
+            got = rd[skey][name]
+            want = xd[skey][name]
+            assert got.ndim == 0, f"{skey}/{name}: radish value is not 0-d"
+            np.testing.assert_array_equal(got.values, want.values, err_msg=f"{skey}/{name}")
+            assert dict(got.attrs) == dict(want.attrs), f"{skey}/{name} attrs"

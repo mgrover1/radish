@@ -496,6 +496,8 @@ mod tests {
                 elevation_angle_degrees: 0.5,
                 radial_status: 0,
                 collection_time: DateTime::<Utc>::from_timestamp_millis(*ts),
+                unambiguous_range_m: None,
+                nyquist_velocity_m_per_s: None,
                 reflectivity: Some(OwnedMoment {
                     descriptor: MomentDescriptor {
                         gate_count: 1,

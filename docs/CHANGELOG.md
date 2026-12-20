@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **NEXRAD Level 2: Nyquist velocity and unambiguous range.** The
+  Message 31 RAD block (ICD Table XVII-H) was parsed and then dropped,
+  so a decoded volume gave no way to dealias its radial velocity.
+  - Each NEXRAD sweep now reports the cut's values: `SweepMetadata`'s
+    existing `nyquist_velocity` (m/s) and `unambiguous_range` (m)
+    fields are filled, Python's `SweepData` gains `nyquist_velocity`
+    and `unambiguous_range` getters, and the xarray output gains 0-d
+    `nyquist_velocity` and `unambiguous_range` variables with the
+    names, units and attrs xradar uses (openradar/xradar#457). The
+    value is the one the cut's first radial carries, as in xradar;
+    non-positive or absent is `None` (`NaN` in xarray).
+  - `RecordInventory` (`nexrad_record_moment_encoding` /
+    `nexrad_sweep_moment_encoding`) gains per-radial
+    `nyquist_velocity` and `unambiguous_range` arrays (`NaN` where a
+    radial has no RAD block). A cut with several Doppler PRF sectors
+    changes the value with azimuth, which the per-sweep scalar cannot
+    carry.
+  - Legacy Message 1 volumes are covered too: the header's Nyquist
+    velocity (halfword 31) is now read.
+  - **Downstream note:** NEXRAD sweeps opened through the xarray
+    backend have two more data variables. A consumer that writes every
+    sweep variable to a store will start writing these.
+
 ### Fixed
 
 - **macOS CI (`Test (macos-latest, stable)`, `Test Python 3.12/3.13 on

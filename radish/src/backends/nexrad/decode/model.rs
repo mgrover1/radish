@@ -99,6 +99,33 @@ impl Sweep {
         })
     }
 
+    /// Nyquist velocity of the cut in m/s, taken from its first
+    /// radial in wire order.
+    ///
+    /// This is the per-sweep scalar xradar reports (it reads the RAD
+    /// block of the sweep's first radial, openradar/xradar#457). A
+    /// non-positive or absent value is `None`: surveillance-only
+    /// MSG_1 cuts transmit zero. A cut with more than one Doppler PRF
+    /// sector varies ray to ray, which a scalar cannot carry; the
+    /// per-radial values are in
+    /// [`RecordInventory`](crate::backends::nexrad::demux::RecordInventory).
+    pub(crate) fn nyquist_velocity_m_per_s(&self) -> Option<f64> {
+        self.radials
+            .first()
+            .and_then(|r| r.nyquist_velocity_m_per_s)
+            .filter(|v| *v > 0.0)
+    }
+
+    /// Unambiguous range of the cut in metres, taken from its first
+    /// radial in wire order. Same rules as
+    /// [`nyquist_velocity_m_per_s`](Self::nyquist_velocity_m_per_s).
+    pub(crate) fn unambiguous_range_m(&self) -> Option<f64> {
+        self.radials
+            .first()
+            .and_then(|r| r.unambiguous_range_m)
+            .filter(|v| *v > 0.0)
+    }
+
     /// Earliest / latest `collection_time` across the sweep's
     /// radials; `None` if no radial carries a timestamp.
     pub(crate) fn time_range(&self) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
@@ -133,6 +160,13 @@ pub(crate) struct Radial {
     pub(crate) elevation_angle_degrees: f32,
     pub(crate) radial_status: u8,
     pub(crate) collection_time: Option<DateTime<Utc>>,
+    /// Unambiguous range in metres as this radial reports it (MSG_31
+    /// RAD block, ICD Table XVII-H; or the MSG_1 header). `None` when
+    /// a MSG_31 radial carries no RAD block.
+    pub(crate) unambiguous_range_m: Option<f64>,
+    /// Nyquist velocity in m/s, same provenance as
+    /// `unambiguous_range_m`.
+    pub(crate) nyquist_velocity_m_per_s: Option<f64>,
     pub(crate) reflectivity: Option<OwnedMoment>,
     pub(crate) velocity: Option<OwnedMoment>,
     pub(crate) spectrum_width: Option<OwnedMoment>,
@@ -267,6 +301,8 @@ impl Radial {
             elevation_angle_degrees,
             radial_status,
             collection_time,
+            unambiguous_range_m: Some(f64::from(m.unambiguous_range_x100m) * 100.0),
+            nyquist_velocity_m_per_s: Some(f64::from(m.nyquist_velocity_x100) / 100.0),
             reflectivity,
             velocity,
             spectrum_width,
@@ -285,7 +321,7 @@ impl Radial {
             header,
             volume: _,
             elevation: _,
-            radial: _,
+            radial,
             reflectivity,
             velocity,
             spectrum_width,
@@ -302,6 +338,8 @@ impl Radial {
             elevation_angle_degrees: header.elevation_angle_degrees,
             radial_status: header.radial_status,
             collection_time,
+            unambiguous_range_m: radial.map(|r| r.unambiguous_range_metres()),
+            nyquist_velocity_m_per_s: radial.map(|r| r.nyquist_velocity_metres_per_second()),
             reflectivity: reflectivity.map(OwnedMoment::from_borrowed),
             velocity: velocity.map(OwnedMoment::from_borrowed),
             spectrum_width: spectrum_width.map(OwnedMoment::from_borrowed),
@@ -537,6 +575,8 @@ mod tests {
             elevation_angle_degrees: 0.5,
             radial_status,
             collection_time: None,
+            unambiguous_range_m: None,
+            nyquist_velocity_m_per_s: None,
             reflectivity: None,
             velocity: None,
             spectrum_width: None,
@@ -822,5 +862,52 @@ mod tests {
         assert_eq!(dt.timestamp_millis(), 1_765_648_872_367);
         let expected = chrono::NaiveDate::from_ymd_opt(2025, 12, 13).unwrap();
         assert_eq!(dt.date_naive(), expected);
+    }
+
+    #[test]
+    fn sweep_doppler_constants_come_from_the_first_radial() {
+        let mut first = radial(1, 1, 0);
+        first.nyquist_velocity_m_per_s = Some(26.96);
+        first.unambiguous_range_m = Some(148_000.0);
+        let mut second = radial(2, 1, 2);
+        second.nyquist_velocity_m_per_s = Some(33.21);
+        second.unambiguous_range_m = Some(117_000.0);
+        let sweep = Sweep {
+            elevation_number: 1,
+            radials: vec![first, second],
+            complete: true,
+        };
+        assert_eq!(sweep.nyquist_velocity_m_per_s(), Some(26.96));
+        assert_eq!(sweep.unambiguous_range_m(), Some(148_000.0));
+    }
+
+    #[test]
+    fn sweep_doppler_constants_are_none_when_absent_or_not_positive() {
+        let sweep_of = |radials: Vec<Radial>| Sweep {
+            elevation_number: 1,
+            radials,
+            complete: true,
+        };
+
+        // No radials at all.
+        let empty = sweep_of(Vec::new());
+        assert!(empty.nyquist_velocity_m_per_s().is_none());
+        assert!(empty.unambiguous_range_m().is_none());
+
+        // First radial has no RAD block; a later one does not stand in.
+        let mut later = radial(2, 1, 2);
+        later.nyquist_velocity_m_per_s = Some(26.96);
+        later.unambiguous_range_m = Some(148_000.0);
+        let absent = sweep_of(vec![radial(1, 1, 0), later]);
+        assert!(absent.nyquist_velocity_m_per_s().is_none());
+        assert!(absent.unambiguous_range_m().is_none());
+
+        // Surveillance-only MSG_1 cuts transmit zero.
+        let mut zero = radial(1, 1, 0);
+        zero.nyquist_velocity_m_per_s = Some(0.0);
+        zero.unambiguous_range_m = Some(0.0);
+        let zeroed = sweep_of(vec![zero]);
+        assert!(zeroed.nyquist_velocity_m_per_s().is_none());
+        assert!(zeroed.unambiguous_range_m().is_none());
     }
 }

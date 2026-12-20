@@ -703,6 +703,28 @@ impl PySweepData {
         self.metadata.fixed_angle
     }
 
+    /// Nyquist velocity of the sweep in m/s, or `None` when the source
+    /// does not report one.
+    ///
+    /// NEXRAD Level 2: the value the cut's first radial carries (the
+    /// Message 31 RAD block, or the Message 1 header), which is the
+    /// per-sweep scalar xradar reports. `None` when that radial has no
+    /// RAD block or transmits zero (surveillance-only Message 1 cuts).
+    /// A cut with several Doppler PRF sectors changes the value with
+    /// azimuth; `nexrad_record_moment_encoding` returns it per radial.
+    #[getter]
+    fn nyquist_velocity(&self) -> Option<f64> {
+        self.metadata.nyquist_velocity
+    }
+
+    /// Unambiguous range of the sweep in metres, or `None` when the
+    /// source does not report one. Same provenance and rules as
+    /// `nyquist_velocity`.
+    #[getter]
+    fn unambiguous_range(&self) -> Option<f64> {
+        self.metadata.unambiguous_range
+    }
+
     /// CfRadial2 / FM301 `sweep_mode` value (e.g. `"azimuth_surveillance"`).
     /// Always set; defaults to `"azimuth_surveillance"` for NEXRAD PPI volumes.
     #[getter]
@@ -1283,6 +1305,14 @@ fn inventory_to_py(py: Python<'_>, inventory: RecordInventory) -> PyResult<Py<Py
         "modified_julian_date",
         PyArray1::from_slice(py, &inventory.modified_julian_date),
     )?;
+    out.set_item(
+        "nyquist_velocity",
+        PyArray1::from_slice(py, &inventory.nyquist_velocity),
+    )?;
+    out.set_item(
+        "unambiguous_range",
+        PyArray1::from_slice(py, &inventory.unambiguous_range),
+    )?;
 
     let moments = PyDict::new(py);
     for (selector, encoding) in &inventory.moments {
@@ -1421,6 +1451,9 @@ fn decode_sweep_moment(
 /// * `azimuth`, `elevation`, `azimuth_number`, `elevation_number`,
 ///   `collection_time_ms`, `modified_julian_date` — per-radial arrays in
 ///   record order
+/// * `nyquist_velocity` (m/s), `unambiguous_range` (metres) — per-radial
+///   float32 arrays from each radial's RAD block, `NaN` where a radial
+///   has none
 /// * `moments` — `{"ZDR": {"word_size": 8, "scale": 16.0, "offset": 128.0,
 ///   "gate_count": …, "max_gate_count": …, "first_gate_km": …,
 ///   "gate_interval_km": …, "radials_present": …, "uniform": True,

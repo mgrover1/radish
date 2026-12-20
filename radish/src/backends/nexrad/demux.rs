@@ -542,6 +542,14 @@ pub struct RecordInventory {
     pub collection_time_ms: Vec<u32>,
     /// Per-radial modified Julian date.
     pub modified_julian_date: Vec<u16>,
+    /// Per-radial Nyquist velocity in m/s, from the radial's RAD block
+    /// (ICD Table XVII-H). `NaN` where a radial carries no RAD block.
+    /// Per radial because a cut with several Doppler PRF sectors
+    /// changes it with azimuth.
+    pub nyquist_velocity: Vec<f32>,
+    /// Per-radial unambiguous range in metres, same provenance and
+    /// `NaN` rule as `nyquist_velocity`.
+    pub unambiguous_range: Vec<f32>,
     /// Encodings for every moment present in the input.
     pub moments: BTreeMap<MomentSelector, MomentEncoding>,
 }
@@ -556,6 +564,14 @@ impl RecordInventory {
         self.elevation_number.push(h.elevation_number);
         self.collection_time_ms.push(h.collection_time_ms);
         self.modified_julian_date.push(h.modified_julian_date);
+        // `as f32` is exact here: the range is an integer multiple of
+        // 100 m below 2^24, and the velocity is the block's own f32.
+        self.nyquist_velocity
+            .push(msg.radial.map_or(f32::NAN, |r| r.nyquist_velocity_m_per_s));
+        self.unambiguous_range.push(
+            msg.radial
+                .map_or(f32::NAN, |r| r.unambiguous_range_metres() as f32),
+        );
         for selector in MomentSelector::ALL {
             if let Some((descriptor, _)) = select_block(msg, selector) {
                 // Same shape as `append` below — one definition of what
@@ -580,6 +596,8 @@ impl RecordInventory {
             .append(&mut other.collection_time_ms);
         self.modified_julian_date
             .append(&mut other.modified_julian_date);
+        self.nyquist_velocity.append(&mut other.nyquist_velocity);
+        self.unambiguous_range.append(&mut other.unambiguous_range);
         for (selector, encoding) in &other.moments {
             self.moments
                 .entry(*selector)
@@ -1252,6 +1270,27 @@ mod tests {
 
     /// Build one framed MSG_31 radial carrying `blocks`.
     fn radial(azimuth: f32, blocks: &[Block]) -> Vec<u8> {
+        let encoded: Vec<Vec<u8>> = blocks.iter().map(Block::encode).collect();
+        radial_from_encoded(azimuth, &encoded)
+    }
+
+    /// A legacy (`lrtup == 20`) RAD block: 4-byte `DataBlockId` +
+    /// 16-byte payload (ICD Table XVII-H).
+    fn rad_block(unambiguous_range_raw: i16, nyquist_velocity_raw: i16) -> Vec<u8> {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"RRAD");
+        buf.extend_from_slice(&20u16.to_be_bytes()); // lrtup
+        buf.extend_from_slice(&unambiguous_range_raw.to_be_bytes());
+        buf.extend_from_slice(&0f32.to_be_bytes()); // horizontal noise
+        buf.extend_from_slice(&0f32.to_be_bytes()); // vertical noise
+        buf.extend_from_slice(&nyquist_velocity_raw.to_be_bytes());
+        buf.extend_from_slice(&0u16.to_be_bytes()); // radial flags
+        buf
+    }
+
+    /// Build one framed MSG_31 radial from already-encoded data blocks,
+    /// so a test can mix moment blocks with a RAD block.
+    fn radial_from_encoded(azimuth: f32, blocks: &[Vec<u8>]) -> Vec<u8> {
         const HEADER: usize = 72; // Build-12+ data header (32 fixed + 10 pointers)
         let mut header = Vec::new();
         header.extend_from_slice(b"KVNX");
@@ -1277,11 +1316,10 @@ mod tests {
         let mut encoded = Vec::new();
         let mut pointers = [0u32; 10];
         let mut cursor = HEADER;
-        for (i, block) in blocks.iter().enumerate() {
+        for (i, bytes) in blocks.iter().enumerate() {
             pointers[i] = cursor as u32;
-            let bytes = block.encode();
             cursor += bytes.len();
-            encoded.extend_from_slice(&bytes);
+            encoded.extend_from_slice(bytes);
         }
         for pointer in pointers {
             header.extend_from_slice(&pointer.to_be_bytes());
@@ -2071,6 +2109,28 @@ mod tests {
         let zdr = &inventory.moments[&MomentSelector::Zdr];
         assert_eq!(zdr.radials_present, 1);
         assert!(!inventory.moments.contains_key(&MomentSelector::Vel));
+    }
+
+    #[test]
+    fn inventory_reports_per_radial_doppler_constants() {
+        // The first radial carries a RAD block, the second does not.
+        let mut record = radial_from_encoded(
+            10.5,
+            &[rad_block(1_480, 2_696), ref_block(vec![1, 2]).encode()],
+        );
+        record.extend_from_slice(&radial(11.5, &[ref_block(vec![3, 4])]));
+
+        let inventory = record_moment_encoding(&record).unwrap();
+        assert_eq!(inventory.radial_count, 2);
+        assert_eq!(inventory.nyquist_velocity.len(), 2);
+        assert_eq!(inventory.unambiguous_range.len(), 2);
+        // raw 2696 x 0.01 m/s and raw 1480 x 0.1 km.
+        assert_eq!(inventory.nyquist_velocity[0], 26.96);
+        assert_eq!(inventory.unambiguous_range[0], 148_000.0);
+        assert!(inventory.nyquist_velocity[1].is_nan());
+        assert!(inventory.unambiguous_range[1].is_nan());
+        // The RAD block is not a moment and adds no row.
+        assert_eq!(inventory.moments.len(), 1);
     }
 
     #[test]
